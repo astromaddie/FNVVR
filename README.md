@@ -12,7 +12,7 @@ The output is a single 32-bit `d3d9.dll`, which the game loads in place of the s
 
 [Controller reference](docs/FRAME_CONTROLS.md) · [Build and runtime evidence](docs/VR_ARCHITECTURE.md) · [Upstream changelog](CHANGELOG.md)
 
-The Frame fork includes upstream `df4l/FNVVR` master through `6b1a47d0` (2026-10-29), including changes after upstream v0.9.0. This is a separate Frame prerelease, not an upstream release. Compare the actual installed DLL against the package's `build-info.json`; a source checkout or an old release ZIP does not update a game installation.
+This is a fork of [df4l/FNVVR](https://github.com/df4l/FNVVR), which is where the VR mod comes from. The Frame fork includes upstream master through `6b1a47d0` (2026-10-29), including changes after upstream v0.9.0. This is a separate Frame prerelease, not an upstream release. Compare the actual installed DLL against the package's `build-info.json`; a source checkout or an old release ZIP does not update a game installation.
 
 ## Status
 
@@ -98,4 +98,4 @@ The rest of the DXVK documentation (HUD, device filters, shader cache, debugging
 
 ## Licence
 
-The DXVK-derived code keeps its original licence, see [LICENSE](LICENSE).
+The DXVK-derived code keeps its original zlib/libpng licence, see [LICENSE](LICENSE).
