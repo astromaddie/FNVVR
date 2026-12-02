@@ -6,9 +6,12 @@ The original FNVVR was Windows-only: it shared frames between the game's DirectX
 
 The output is a single 32-bit `d3d9.dll`, which the game loads in place of the stock one. It runs under Proton on Linux and under Wine or Windows.
 
-## Steam Frame
+## Install on Steam Frame
 
-[Download the Frame build](https://github.com/astromaddie/FNVVR/releases/tag/frame-2026.10.29.1), then follow the [Frame install and head-tracking troubleshooting guide](docs/FRAME_INSTALL.md). The package includes the 32-bit mod, an OpenVR-enabled configuration, native Frame bindings, source revisions and SHA-256 checksums. The game runs locally through Frame's Proton/FEX compatibility path; this is not a native ARM64 engine port. Supply your own Steam game installation.
+Download the Frame ZIP from the [releases page](https://github.com/astromaddie/FNVVR/releases/tag/frame-2026.10.29.1).
+You need Fallout: New Vegas installed through Steam on the Frame (your own copy, FalloutNV.exe 1.4.0.525).
+There's no installer script for this one. You copy `d3d9.dll`, `frame_launch.sh` and the `fnvvr/` files next to
+`FalloutNV.exe` and set a Steam launch option, from a terminal on the Frame or over SSH. The [Frame install and head-tracking troubleshooting guide](docs/FRAME_INSTALL.md) has the steps. The package includes the 32-bit mod, an OpenVR-enabled configuration, native Frame bindings, source revisions and SHA-256 checksums. The game runs locally through Frame's Proton/FEX compatibility path; this is not a native ARM64 engine port. Supply your own Steam game installation.
 
 [Controller reference](docs/FRAME_CONTROLS.md) · [Build and runtime evidence](docs/VR_ARCHITECTURE.md) · [Upstream changelog](CHANGELOG.md)
 
