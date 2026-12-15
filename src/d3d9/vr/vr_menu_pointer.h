@@ -55,15 +55,36 @@ namespace dxvk {
   struct VrPointerInput {
     /// Panel the lasers point at, \c nullptr if none can be used
     const VrPanelPlacement*                     panel = nullptr;
+    /// Surface of a 3D scene the lasers can also point at, where the panel
+    /// is not in the way, \c nullptr if there is none
+    const VrPanelPlacement*                     surface = nullptr;
     std::array<VrControllerState, VrHandCount>  controllers;
     /// Trigger of each hand
     std::array<bool, VrHandCount>               triggers = { };
     /// Whether a gamepad menu button or the navigation stick was used
     bool                                        padUsed = false;
+    /// Whether the interface has a tile that takes clicks under its cursor
+    bool                                        overTarget = true;
+    /// Whether the triggers stay the gamepad's on the surface
+    bool                                        surfaceKeepsTriggers = false;
     /// Wheel stick, up is positive, in [-1, 1]
     float                                       wheel   = 0.0f;
     /// Time since the previous frame, in seconds
     float                                       dt      = 0.0f;
+  };
+
+  /**
+   * \brief Where the lasers point on the surface of a 3D scene
+   */
+  struct VrPointerSurfaceState {
+    /// A laser points at the surface and not at the panel
+    bool      hit     = false;
+    /// Point on the surface, see VrPanelHit::uv
+    VrVector2 uv;
+    /// Whether the trigger of that hand is held
+    bool      trigger = false;
+    /// Hand of that laser
+    VrHand    hand    = VrHand::Right;
   };
 
   /**
@@ -76,12 +97,15 @@ namespace dxvk {
     VrVector2 cursor;
     /// Left mouse button
     bool      button       = false;
+    /// Right mouse button
+    bool      rightButton  = false;
     /// Mouse wheel movement, 120 per notch, positive scrolls up
     int32_t   wheel        = 0;
     std::array<VrPointerBeam, VrHandCount> beams;
     /// Whether the triggers belong to the pointer this frame, and must
     /// not reach the game as gamepad triggers
     bool      triggersTaken = false;
+    VrPointerSurfaceState surface;
   };
 
   /**
@@ -96,6 +120,14 @@ namespace dxvk {
    * stick hands the menus back to the gamepad, until the laser moves by
    * \ref MoveThreshold or the trigger is pressed. The cursor is also off
    * while no laser points at the panel.
+   *
+   * A trigger pressed while the cursor is over nothing that takes clicks
+   * is the gamepad's trigger instead, which the menus bind to their own
+   * buttons, and hands the menus to the gamepad until it is released.
+   *
+   * A surface, when there is one, is pointed at like the panel, with the
+   * panel in front of it. It does not move the game's cursor: the caller
+   * uses the point it reports.
    */
   class VrMenuPointer {
 
@@ -119,6 +151,8 @@ namespace dxvk {
     bool      m_hasAnchor     = false;
     VrVector2 m_anchor;
     std::array<bool, VrHandCount> m_triggers = { };
+    /// Triggers held since a press that went to the gamepad
+    std::array<bool, VrHandCount> m_padTriggers = { };
     float     m_wheelTimer    = 0.0f;
 
     int32_t updateWheel(float stick, float dt);

@@ -27,7 +27,8 @@ namespace dxvk {
    *   VrHolsterHand: once holstered by the player it stays holstered until
    *   the player draws it, or until something draws it (the game, a
    *   script, an item used from the quick wheel), or until no weapon that
-   *   can be holstered is equipped.
+   *   can be holstered is equipped. Put away for an item held in the hand,
+   *   it stays away even without a holster until drawn again.
    *
    * Only used on the game's main thread.
    */
@@ -52,8 +53,12 @@ namespace dxvk {
 
     /**
      * \brief Puts the player's weapon in its holster, with its put down sound
+     *
+     * \param [in] forItem The hands are put down to hold an item: the
+     *    weapon stays away even without a holster (fists, a weapon worn on
+     *    the fist) until draw is called
      */
-    void holster();
+    void holster(bool forItem = false);
 
     /**
      * \brief Takes the player's weapon out of its holster, with its pick up sound
@@ -66,6 +71,30 @@ namespace dxvk {
     bool playerHolstered() const {
       return m_playerHolstered;
     }
+
+    /**
+     * \brief Whether both hands are free of the weapon
+     *
+     * The player holstered it, or a script disabled the fighting controls
+     * and the game put the weapon or the fists away (Doc Mitchell's house
+     * at the start of the game), or the player swims and the game put the
+     * weapon away. The free hands still grab objects as the game's grab key
+     * does, but must not fight, see fightingDisabled and swimming.
+     */
+    bool handsFree() const;
+
+    /**
+     * \brief Whether the player swims
+     *
+     * The game puts the weapon away and refuses every attack meanwhile.
+     * Always \c false if Actor::IsSwimming was not found.
+     */
+    bool swimming() const;
+
+    /**
+     * \brief Whether a script disabled the player's fighting controls
+     */
+    static bool fightingDisabled();
 
     /**
      * \brief The equipped weapon's form and animation type
@@ -85,6 +114,8 @@ namespace dxvk {
     bool m_loggedFurniture = false;
 
     bool m_playerHolstered = false;
+    bool m_forItem         = false;
+    bool m_readsSwimming   = false;
 
     void playSound(bool pickUp) const;
 

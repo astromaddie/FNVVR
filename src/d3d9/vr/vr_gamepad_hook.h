@@ -34,6 +34,10 @@ namespace dxvk {
    * With VR controllers, the message boxes the game shows when a gamepad
    * is connected or disconnected are skipped: the controllers appear and
    * disappear with tracking.
+   *
+   * When JIP LN holds the game's XInput thunk, the state is reported below
+   * JIP's hook instead of over it (see \ref VrJipGamepad), so that scripts
+   * reading the gamepad through JIP see the same state as the game.
    */
   class VrGamepadHook {
 
@@ -76,7 +80,8 @@ namespace dxvk {
      *
      * In cursor mode the interface's own gamepad check reports no gamepad,
      * so the interface shows the cursor and follows the mouse (see
-     * VrMenuCursor), while the game itself still sees the controllers.
+     * VrMenuCursor), while the game itself still sees the controllers. The
+     * controls shown to the player stay those of the gamepad.
      * Called once per frame, on the game's thread.
      */
     static void setCursorMode(bool enabled);

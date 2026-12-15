@@ -20,6 +20,50 @@ namespace dxvk {
   };
 
   /**
+   * \brief A mini-game's physical controls, as gamepad input
+   *
+   * See VrMinigames. What is driven replaces what the sticks and triggers of
+   * the controllers would give; buttons are added.
+   */
+  struct VrMinigamePad {
+    bool     active      = false;
+    /// Buttons pressed by a gesture
+    uint16_t buttons     = 0;
+    /// Buttons of the controllers kept from the game, which the mini-game
+    /// reads itself
+    uint16_t noButtons   = 0;
+    /// Left and right stick X, in [-1, 1]
+    bool     driveLeftX  = false;
+    float    leftX       = 0.0f;
+    /// The left stick X is left to the controllers while LT is pressed:
+    /// the interface reads LT only in a frame without a new stick
+    /// direction, and the roulette's nudge gives one in every frame
+    bool     leftXYieldsToLeftTrigger = false;
+    bool     driveRightX = false;
+    float    rightX      = 0.0f;
+    /// Keeps the triggers from the game, which some of these menus bind to
+    /// debug tiles
+    bool     noTriggers  = false;
+    /// Same for the shoulder buttons, which are the grips
+    bool     noShoulders = false;
+    /// Keeps one controller's trigger from the game and from its laser,
+    /// as long as a gesture holds it
+    bool     noLeftHandTrigger  = false;
+    bool     noRightHandTrigger = false;
+    /// Triggers pressed by a gesture, also with \c noTriggers
+    bool     leftTrigger  = false;
+    bool     rightTrigger = false;
+    /// The mini-game knows whether the laser is over something to click,
+    /// where the interface sees a target everywhere
+    bool     decidesTarget = false;
+    bool     overTarget    = true;
+    /// The triggers of a laser on the scene's surface stay the gamepad's
+    /// instead of clicking on it: the roulette's RT and LT set the stake
+    /// while the laser moves the selector
+    bool     surfaceKeepsTriggers = false;
+  };
+
+  /**
    * \brief Game controls the VR actions stand for
    *
    * Values of the game's ControlCode, see findings/input.md. The game keeps
@@ -45,6 +89,7 @@ namespace dxvk {
    * \brief Gamepad input codes of the game's bindings, see findings/input.md
    */
   namespace VrGamepadInput {
+    constexpr uint8_t B = 0x0B;
     constexpr uint8_t X = 0x0C;
   }
 
@@ -120,5 +165,28 @@ namespace dxvk {
    * \returns The image, or 0 if the game shows none for that input
    */
   uint32_t vrButtonIconForInput(uint8_t input);
+
+  /**
+   * \brief Scrolls Just Loot Menu's list with the stick of the prompt's hand
+   *
+   * Just Loot Menu, a script mod, moves through its list with D-pad up and
+   * down, read through JIP LN, which keeps them from the game while the
+   * list is shown. The vertical axis of the stick of the hand that points
+   * at the container presses them when it is the stick's main direction.
+   * With the left hand, that axis does not move the player meanwhile.
+   *
+   * \param [in,out] pad Gamepad state of the game context
+   * \param [in] actions Actions sampled for this frame
+   * \param [in] hand Hand the list is shown at
+   */
+  void vrApplyLootListScroll(
+          VrPadState&           pad,
+    const VrActionState&        actions,
+          VrHand                hand);
+
+  /**
+   * \brief Adds a mini-game's controls to a gamepad state
+   */
+  void vrApplyMinigamePad(VrPadState& pad, const VrMinigamePad& minigame);
 
 }

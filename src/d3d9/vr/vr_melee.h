@@ -36,6 +36,8 @@ namespace dxvk {
   struct VrSwingConfig {
     /// Blade tip speed above which a contact hits, in metres per second
     float hitSpeed = 2.0f;
+    /// Most hits per second on the same target, see VrSwingTracker
+    float hitsPerSecond = 3.0f;
     /// Action points of a power attack, see VrPowerAttackRules
     VrPowerAttackCost powerCost;
   };
@@ -81,6 +83,24 @@ namespace dxvk {
   VrSegment vrBladeInWorld(const VrGameCameraPose& hand, const VrBlade& blade);
 
   /**
+   * \brief The part of a fist that strikes, as a blade in the hand's frame
+   *
+   * From the grip's centre forwards past the knuckles; the capsules around
+   * the bones it is tested against give it its thickness.
+   */
+  VrBlade vrFistBlade();
+
+  /**
+   * \brief Whether a hand's fingers make a fist
+   *
+   * The index, middle, ring and little fingers are closed; the thumb may
+   * rest anywhere (findings/melee.md §13).
+   *
+   * \param [in] curls Finger curls, 0 straight to 1 closed
+   */
+  bool vrIsFist(const VrFingerCurls& curls);
+
+  /**
    * \brief Closest points of two segments
    */
   struct VrSegmentClosest {
@@ -116,9 +136,32 @@ namespace dxvk {
     VrVector3 fixedPoint;
     /// Point of the moving segment closest to the fixed one there
     VrVector3 movingPoint;
+    /// Fraction along the moving segment of that point, 0 at \c a, 1 at \c b
+    float     along = 0.0f;
     /// How far that point of the moving segment goes over the whole sweep
     VrVector3 motion;
   };
+
+  /**
+   * \brief Number of positions a moving segment is compared at in a sweep
+   *
+   * Enough positions that no point of the segment moves more than \c maxStep
+   * from one to the next. Its ends go in straight lines, so no point moves
+   * further than the faster end: the tip of a long blade, swung fast, cannot
+   * pass through a thin bone between two positions while the slower part near
+   * the hand is caught (findings/melee.md §18).
+   *
+   * \param [in] from Segment at the start of the sweep
+   * \param [in] to Segment at the end of the sweep
+   * \param [in] maxStep Longest move of any point between two positions
+   * \param [in] maxSteps Most positions, to bound the cost of a jump
+   * \returns At least 1 and at most \c maxSteps
+   */
+  uint32_t vrSweepSteps(
+    const VrSegment&            from,
+    const VrSegment&            to,
+          float                 maxStep,
+          uint32_t              maxSteps);
 
   /**
    * \brief Finds where a moving segment first comes within a distance of a fixed one
@@ -126,8 +169,8 @@ namespace dxvk {
    * The moving segment's ends go in straight lines from \c from to \c to, and
    * it is compared with \c fixed at \c steps evenly spaced positions after
    * \c from, \c to included, so that a fast swing cannot pass through a
-   * thin bone between two frames. The first position within \c radius is
-   * the contact.
+   * thin bone between two frames (see vrSweepSteps). The first position
+   * within \c radius is the contact.
    */
   VrSweepContact vrSweptSegmentContact(
     const VrSegment&            from,
@@ -161,7 +204,7 @@ namespace dxvk {
    *
    * A swing lasts while the blade's tip moves at least as fast as the hit
    * speed. Each target is hit once per swing, and not again before
-   * \ref RehitTime, so that shaking the blade against a target does not
+   * \ref rehitTime, so that shaking the blade against a target does not
    * hit it at every shake.
    *
    * The tip is followed in the player's frame, not in the world, so that
@@ -170,10 +213,6 @@ namespace dxvk {
   class VrSwingTracker {
 
   public:
-
-    /// Shortest time between two hits on the same target, in seconds (at
-    /// most three hits per second)
-    constexpr static float RehitTime = 1.0f / 3.0f;
 
     explicit VrSwingTracker(const VrSwingConfig& config)
     : m_config(config) { }
@@ -199,6 +238,13 @@ namespace dxvk {
     }
 
     /**
+     * \brief Shortest time between two hits on the same target, in seconds
+     */
+    float rehitTime() const {
+      return 1.0f / m_config.hitsPerSecond;
+    }
+
+    /**
      * \brief Whether the blade moves fast enough to hit
      */
     bool swinging() const {
@@ -208,7 +254,7 @@ namespace dxvk {
     /**
      * \brief Whether a target cannot be hit yet
      *
-     * It was hit during the current swing, or less than \ref RehitTime ago.
+     * It was hit during the current swing, or less than \ref rehitTime ago.
      *
      * \param [in] target Compared, never dereferenced
      */

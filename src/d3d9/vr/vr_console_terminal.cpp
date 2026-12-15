@@ -36,8 +36,8 @@ namespace dxvk {
   }
 
 
-  VrConsoleTerminal::VrConsoleTerminal(VrPainter& painter, IVRBackend& backend)
-  : m_painter(painter), m_backend(backend), m_screen(VrConsoleScreen::install(painter.device())),
+  VrConsoleTerminal::VrConsoleTerminal(VrPainter& painter, IVRBackend& backend, const VrTexts& texts)
+  : m_painter(painter), m_backend(backend), m_texts(texts), m_screen(VrConsoleScreen::install(painter.device())),
     m_flatPanel(painter, backend, VrPanelId::Terminal),
     m_flatList(VrTerminalImage::Width, VrTerminalImage::Height),
     m_modelList(0, 0) {
@@ -201,7 +201,7 @@ namespace dxvk {
       && metrics.parse(font.data(), font.size())
       && readImage(FontTexture, glyphs)
       && readImage(KeyboardTexture, keyboard)
-      && m_image.initialize(keyboard, metrics, glyphs);
+      && m_image.initialize(keyboard, metrics, glyphs, m_texts);
 
     if (m_loaded && !m_modelImage.initialize(keyboard))
       m_modelFailed = true;
@@ -228,30 +228,10 @@ namespace dxvk {
     uint32_t count = 0;
     const VrTerminalKey& key = VrTerminalKeyboard::keys(count)[index];
 
-    bool shifted = VrTerminalKeyboard::isShifted(key, m_view.shift, m_view.capsLock);
-
-    switch (key.kind) {
-      case VrTerminalKeyKind::Char:
-        VrGameConsole::pressKey(VrTerminalKeyboard::code(key, shifted));
-        m_view.shift = false;
-        break;
-
-      case VrTerminalKeyKind::Edit:
-        VrGameConsole::pressKey(VrTerminalKeyboard::code(key, shifted));
-        break;
-
-      case VrTerminalKeyKind::Shift:
-        m_view.shift = !m_view.shift;
-        break;
-
-      case VrTerminalKeyKind::CapsLock:
-        m_view.capsLock = !m_view.capsLock;
-        break;
-
-      case VrTerminalKeyKind::Close:
-        VrGameConsole::requestClose();
-        break;
-    }
+    if (uint32_t typed = VrTerminalKeyboard::press(key, m_view.shift, m_view.capsLock))
+      VrGameConsole::pressKey(typed);
+    else if (key.kind == VrTerminalKeyKind::Close)
+      VrGameConsole::requestClose();
 
     // The cursor stays lit while typing
     m_blinkTime = 0.0f;

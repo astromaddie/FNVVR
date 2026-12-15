@@ -31,6 +31,8 @@ namespace dxvk {
     VrVector3               axis;
     /// How far, in metres
     float                   travel = 0.0f;
+    /// Name of the part, with its "##" prefix
+    std::string             part;
     /// The left hand holds it all the way back
     bool                    held = false;
     /// The rack part in the left hand bone's frame then, in units of the
@@ -59,6 +61,11 @@ namespace dxvk {
     float           angle = 0.0f;
     /// Axis it turns about to open, unit, in the weapon node's frame
     VrVector3       axis;
+    /// Axis the weapon is flicked about to open it, unit, in the weapon
+    /// node's frame: the turn's, or for a cylinder that swings out, the
+    /// barrel's, the way that rolls the top of the weapon towards the side
+    /// the cylinder goes to
+    VrVector3       flick;
     /// The action opening and closing
     VrAnimationSound openSound;
     VrAnimationSound closeSound;
@@ -112,6 +119,9 @@ namespace dxvk {
     /// How far the magazine's centre is from the left hand bone then, in
     /// metres: the hand of some animations never carries it
     float                   handDistance = 0.0f;
+    /// The hand carries the magazine (vrFindMagazineHold); otherwise it is
+    /// held as the hand pushes it into the weapon
+    bool                    carried = false;
     /// Rotations of the bones below the left hand in their parents while
     /// it holds the new magazine
     std::vector<VrBonePose> fingers;

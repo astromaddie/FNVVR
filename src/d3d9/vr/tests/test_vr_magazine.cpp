@@ -453,6 +453,92 @@ TEST_CASE(magazine_hold_needs_the_hand_to_carry_it) {
 }
 
 
+TEST_CASE(magazine_pushed_in_upside_down_is_turned_upright) {
+  // Hand bone turned a quarter about the controller's forward: its x axis
+  // along the controller's up
+  VrGameRotation hand;
+  hand.m[0][0] = 0.0f; hand.m[0][1] = -1.0f; hand.m[0][2] = 0.0f;
+  hand.m[1][0] = 1.0f; hand.m[1][1] =  0.0f; hand.m[1][2] = 0.0f;
+  hand.m[2][0] = 0.0f; hand.m[2][1] =  0.0f; hand.m[2][2] = 1.0f;
+
+  VrVector3 up        = { 0.0f, 1.0f, 0.0f };
+  VrVector3 insertion = { 0.0f, 0.0f, 1.0f };
+  VrVector3 centre    = { 0.0f, 0.0f, 2.0f };
+
+  // The end that goes in along the hand's -x: down in the controller
+  VrGameTransform inHand;
+  inHand.rotate.m[0][0] = 0.0f; inHand.rotate.m[0][1] = 0.0f; inHand.rotate.m[0][2] = -1.0f;
+  inHand.rotate.m[1][0] = 0.0f; inHand.rotate.m[1][1] = 1.0f; inHand.rotate.m[1][2] =  0.0f;
+  inHand.rotate.m[2][0] = 1.0f; inHand.rotate.m[2][1] = 0.0f; inHand.rotate.m[2][2] =  0.0f;
+  inHand.translate = { 3.0f, 1.0f, 0.0f };
+
+  VrVector3 middle = inHand.translate + inHand.rotate * centre;
+
+  float angle = 0.0f;
+  CHECK(vrUprightMagazineHold(hand, up, insertion, centre, inHand, angle));
+  CHECK(std::abs(angle - 3.14159265f) < 1e-3f);
+
+  VrVector3 top = hand * (inHand.rotate * insertion);
+  CHECK(vrDot(top, up) > 0.999f);
+
+  VrVector3 turnedMiddle = inHand.translate + inHand.rotate * centre;
+  CHECK(vrLength(turnedMiddle - middle) < 1e-4f);
+}
+
+
+TEST_CASE(magazine_pushed_in_upright_is_kept) {
+  VrGameRotation hand;
+  VrVector3 up        = { 0.0f, 1.0f, 0.0f };
+  VrVector3 insertion = { 0.0f, 1.0f, 0.0f };
+
+  // Tilted forward by 60 degrees: still pointing up
+  VrGameTransform inHand;
+  float c = 0.5f, s = 0.8660254f;
+  inHand.rotate.m[0][0] = c;    inHand.rotate.m[0][1] = -s;   inHand.rotate.m[0][2] = 0.0f;
+  inHand.rotate.m[1][0] = s;    inHand.rotate.m[1][1] = c;    inHand.rotate.m[1][2] = 0.0f;
+  inHand.rotate.m[2][0] = 0.0f; inHand.rotate.m[2][1] = 0.0f; inHand.rotate.m[2][2] = 1.0f;
+  inHand.translate = { 1.0f, 2.0f, 3.0f };
+
+  VrGameTransform before = inHand;
+  float angle = 0.0f;
+  CHECK(!vrUprightMagazineHold(hand, up, insertion, VrVector3 { 0.0f, 1.0f, 0.0f }, inHand, angle));
+  CHECK(std::abs(angle - 1.0471976f) < 1e-3f);
+  CHECK(vrLength(inHand.translate - before.translate) == 0.0f);
+}
+
+
+TEST_CASE(magazine_swung_in_is_told_from_one_sliding_straight) {
+  // The varmint rifle's and the service rifle's animations, from a log
+  CHECK(vrMagazineSwingsIn({ -0.314914f, -0.672653f, 0.669602f }));
+  CHECK(!vrMagazineSwingsIn({ 0.166754f, -0.981533f, 0.0937349f }));
+
+  // Not under the weapon
+  CHECK(!vrMagazineSwingsIn({ -0.909762f, 0.0463558f, 0.412534f }));
+}
+
+
+TEST_CASE(magazine_held_as_in_the_weapon) {
+  // The hand bone turned a quarter about the controller's forward
+  VrGameRotation hand;
+  hand.m[1][1] = 0.0f; hand.m[1][2] = -1.0f;
+  hand.m[2][1] = 1.0f; hand.m[2][2] = 0.0f;
+
+  VrGameRotation inWeapon;
+  VrVector3 centre = { -2.0f, 0.0f, 0.0f };
+  VrVector3 point  = { 8.0f, 1.0f, -1.0f };
+
+  VrGameTransform inHand = vrMagazineHeldAsInWeapon(hand, inWeapon, centre, point);
+
+  // Its feed end points along the controller's up, whatever the hand's pose
+  VrVector3 feed = hand * (inHand.rotate * VrVector3 { 0.0f, 1.0f, 0.0f });
+  CHECK(vrDot(feed, VrVector3 { 0.0f, 1.0f, 0.0f }) > 0.999f);
+
+  // And its centre is at the point
+  VrVector3 held = inHand.translate + inHand.rotate * centre;
+  CHECK(vrLength(held - point) < 1e-4f);
+}
+
+
 TEST_CASE(rack_parts_are_found_by_keyword) {
   CHECK(vrClassifyWeaponPart("##Slide") == VrWeaponPartKind::Rack);
   CHECK(vrClassifyWeaponPart("##nmBar") == VrWeaponPartKind::Rack);
@@ -476,6 +562,21 @@ TEST_CASE(parts_next_to_the_rack_are_not_rack_parts) {
   CHECK(vrClassifyWeaponPart("##CockingMech") == VrWeaponPartKind::None);
   CHECK(vrClassifyWeaponPart("##Hammer") == VrWeaponPartKind::None);
   CHECK(vrClassifyWeaponPart("##Clip") == VrWeaponPartKind::Magazine);
+}
+
+
+TEST_CASE(bolt_handles_of_the_bolt_actions_are_known) {
+  CHECK(vrIsBoltHandle("##HRBolt"));
+  CHECK(vrIsBoltHandle("##VRBolt:0"));
+  CHECK(vrIsBoltHandle("##SRLever"));
+  CHECK(vrIsBoltHandle("##TurnLever"));
+
+  // Slides, charging handles and the assault rifle's bolt are not
+  CHECK(!vrIsBoltHandle("##Slide"));
+  CHECK(!vrIsBoltHandle("##ChargingHandle"));
+  CHECK(!vrIsBoltHandle("##Bolt"));
+  CHECK(!vrIsBoltHandle("##G3Lever"));
+  CHECK(!vrIsBoltHandle("##CRLever"));
 }
 
 
@@ -714,6 +815,53 @@ TEST_CASE(round_timing_needs_the_round_to_move_in_and_stop) {
 }
 
 
+TEST_CASE(loader_timing_finds_a_speed_loader_that_never_stops) {
+  // As That Gun's: carried in from 40 cm out along -x, home at 1.7 s and
+  // pulled away again at once, its place in the model 2 cm back in the
+  // cylinder
+  std::vector<VrMagazineSample> samples;
+  std::vector<float> fromRest;
+
+  for (int32_t i = 0; i <= 150; i++) {
+    float t = float(i) / 60.0f;
+    float out = std::abs(t - 1.7f) * 0.25f;
+    samples.push_back({ t, { -0.02f - out, 0.0f, 0.0f } });
+    fromRest.push_back(out);
+  }
+
+  VrMagazineTiming timing;
+  size_t place = 0;
+  CHECK(!vrFindRoundTiming(samples.data(), samples.size(), timing, place));
+  CHECK(vrFindLoaderTiming(samples.data(), fromRest.data(), samples.size(), timing, place));
+  CHECK(std::abs(timing.in - 1.7f) < 0.01f);
+  CHECK(timing.axis.x < -0.999f);
+  CHECK(timing.grip > 1.52f && timing.grip < 1.56f);
+}
+
+
+TEST_CASE(loader_timing_needs_the_speed_loader_home) {
+  // Comes no nearer than 2 cm from its place, or is home only at the ends
+  std::vector<VrMagazineSample> samples, ends;
+  std::vector<float> fromRest, fromRestAtEnds;
+
+  for (int32_t i = 0; i <= 60; i++) {
+    float t = float(i) / 60.0f;
+    float out = 0.02f + std::abs(t - 0.5f) * 0.5f;
+    samples.push_back({ t, { -out, 0.0f, 0.0f } });
+    fromRest.push_back(out);
+
+    float away = 0.3f * std::sin(3.14159265f * t);
+    ends.push_back({ t, { -away, 0.0f, 0.0f } });
+    fromRestAtEnds.push_back(away);
+  }
+
+  VrMagazineTiming timing;
+  size_t place = 0;
+  CHECK(!vrFindLoaderTiming(samples.data(), fromRest.data(), samples.size(), timing, place));
+  CHECK(!vrFindLoaderTiming(ends.data(), fromRestAtEnds.data(), ends.size(), timing, place));
+}
+
+
 TEST_CASE(hinges_are_found_by_keyword) {
   CHECK(vrClassifyWeaponPart("##DBStock") == VrWeaponPartKind::Hinge);
   CHECK(vrClassifyWeaponPart("##CVSHStock") == VrWeaponPartKind::Hinge);
@@ -932,77 +1080,163 @@ namespace {
     return pose;
   }
 
-  VrFlickInput flick(float roll, float dt = 0.011f) {
+  VrFlickInput flick(float roll, float sweep = 0.0f, float dt = 0.011f) {
     VrFlickInput in;
     in.active = true;
     in.roll   = roll;
+    in.sweep  = sweep;
     in.dt     = dt;
     return in;
+  }
+
+  // Turns about the barrel at the rate for that many frames of 11 ms
+  VrBreakEvent flickFor(VrFlickHand& cylinder, int frames, float roll, float sweep = 0.0f) {
+    VrBreakEvent event = VrBreakEvent::None;
+
+    for (int i = 0; i < frames && event == VrBreakEvent::None; i++)
+      event = cylinder.update(flick(roll, sweep));
+
+    return event;
   }
 
 }
 
 
-TEST_CASE(turn_rate_about_an_axis) {
+TEST_CASE(turn_velocity_of_a_hand) {
   const VrVector3 forward = { 0.0f, 1.0f, 0.0f };
   const VrVector3 up      = { 0.0f, 0.0f, 1.0f };
 
-  CHECK(std::fabs(vrTurnRate(rolled(0.2f), rolled(0.3f), forward, 0.01f) - 10.0f) < 0.01f);
-  CHECK(std::fabs(vrTurnRate(rolled(0.3f), rolled(0.2f), forward, 0.01f) + 10.0f) < 0.01f);
-  CHECK(std::fabs(vrTurnRate(rolled(0.2f), rolled(0.3f), up, 0.01f)) < 0.01f);
-  CHECK(vrTurnRate(rolled(0.2f), rolled(0.2f), forward, 0.01f) == 0.0f);
-  CHECK(vrTurnRate(rolled(0.2f), rolled(0.3f), forward, 0.0f) == 0.0f);
+  CHECK(std::fabs(vrDot(vrTurnVelocity(rolled(0.2f), rolled(0.3f), 0.01f), forward) - 10.0f) < 0.01f);
+  CHECK(std::fabs(vrDot(vrTurnVelocity(rolled(0.3f), rolled(0.2f), 0.01f), forward) + 10.0f) < 0.01f);
+  CHECK(std::fabs(vrDot(vrTurnVelocity(rolled(0.2f), rolled(0.3f), 0.01f), up)) < 0.01f);
+  CHECK(vrLength(vrTurnVelocity(rolled(0.2f), rolled(0.2f), 0.01f)) == 0.0f);
+  CHECK(vrLength(vrTurnVelocity(rolled(0.2f), rolled(0.3f), 0.0f)) == 0.0f);
 }
 
 
 TEST_CASE(flick_opens_and_closes_the_cylinder) {
   VrFlickHand cylinder;
 
-  CHECK(cylinder.update(flick(10.0f)) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(9.0f)) == VrBreakEvent::Opened);
+  // 10 rad/s: 1.05 rad in 10 frames of 11 ms
+  CHECK(flickFor(cylinder, 9, 10.0f) == VrBreakEvent::None);
+  CHECK(cylinder.update(flick(10.0f)) == VrBreakEvent::Opened);
   CHECK(cylinder.open());
 
   // The wrist turning back right after it does not close it
-  CHECK(cylinder.update(flick(-10.0f)) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(-10.0f)) == VrBreakEvent::None);
+  CHECK(flickFor(cylinder, 20, -10.0f) == VrBreakEvent::None);
 
   for (int i = 0; i < 6; i++)
-    CHECK(cylinder.update(flick(0.0f, 0.1f)) == VrBreakEvent::None);
+    CHECK(cylinder.update(flick(0.0f, 0.0f, 0.1f)) == VrBreakEvent::None);
 
   // Turned the way it opens again, it stays open
-  CHECK(cylinder.update(flick(10.0f)) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(10.0f)) == VrBreakEvent::None);
+  CHECK(flickFor(cylinder, 20, 10.0f) == VrBreakEvent::None);
 
-  CHECK(cylinder.update(flick(-10.0f)) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(-8.0f)) == VrBreakEvent::Closed);
+  CHECK(flickFor(cylinder, 20, -10.0f) == VrBreakEvent::Closed);
   CHECK(!cylinder.open());
 }
 
 
-TEST_CASE(flick_needs_two_fast_frames) {
+TEST_CASE(flick_needs_a_wide_quick_turn_about_the_barrel) {
   VrFlickHand cylinder;
 
-  // One fast frame, a slow one, and turns that change direction
-  CHECK(cylinder.update(flick(20.0f)) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(3.0f)) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(20.0f)) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(-20.0f)) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(20.0f)) == VrBreakEvent::None);
+  // Short jerks of the wrist, the old two fast frames, turn too little
+  for (int i = 0; i < 10; i++) {
+    CHECK(flickFor(cylinder, 3, 20.0f) == VrBreakEvent::None);
+    CHECK(flickFor(cylinder, 3, -20.0f) == VrBreakEvent::None);
+  }
+
+  // A slow turn, wide as it may be, is not a flick: 3 rad/s for a second
+  CHECK(flickFor(cylinder, 90, 3.0f) == VrBreakEvent::None);
+  CHECK(cylinder.update(flick(0.0f, 0.0f, 0.3f)) == VrBreakEvent::None);
+
+  // An arm swung or a weapon aimed turns the barrel as much as it rolls
+  CHECK(flickFor(cylinder, 20, 10.0f, 12.0f) == VrBreakEvent::None);
   CHECK(!cylinder.open());
 
-  // Not while the hand pushes rounds in, nor when it is not active
+  // A flick with some of the barrel's turn in it opens
+  CHECK(flickFor(cylinder, 20, 10.0f, 5.0f) == VrBreakEvent::Opened);
+}
+
+
+TEST_CASE(flick_is_timed_by_the_clock) {
+  VrFlickHand cylinder;
+
+  // A wrist tilted at ease while the game runs at half the display's rate
+  // (issue #33): 4 rad/s in frames of 22 ms for half a second
+  for (int i = 0; i < 23; i++)
+    CHECK(cylinder.update(flick(4.0f, 0.0f, 0.022f)) == VrBreakEvent::None);
+
+  // The hand unseen for longer than the window: what it turned meanwhile
+  // is not a flick
+  CHECK(cylinder.update(flick(100.0f, 0.0f, 0.5f)) == VrBreakEvent::None);
+  CHECK(cylinder.update(flick(10.0f, 0.0f, 0.022f)) == VrBreakEvent::None);
+  CHECK(!cylinder.open());
+
+  // A flick at half rate still opens
+  for (int i = 0; i < 3; i++)
+    CHECK(cylinder.update(flick(10.0f, 0.0f, 0.022f)) == VrBreakEvent::None);
+
+  CHECK(cylinder.update(flick(10.0f, 0.0f, 0.022f)) == VrBreakEvent::Opened);
+}
+
+
+TEST_CASE(flick_is_ignored_while_blocked) {
+  VrFlickHand cylinder;
+
+  // Not while the hand pushes rounds in, nor when it is not active, and
+  // what turned meanwhile is not counted afterwards
   VrFlickInput blocked = flick(20.0f);
   blocked.blocked = true;
-  CHECK(cylinder.update(blocked) == VrBreakEvent::None);
-  CHECK(cylinder.update(blocked) == VrBreakEvent::None);
+  CHECK(cylinder.update(flick(20.0f)) == VrBreakEvent::None);
+  CHECK(cylinder.update(flick(20.0f)) == VrBreakEvent::None);
+
+  for (int i = 0; i < 10; i++)
+    CHECK(cylinder.update(blocked) == VrBreakEvent::None);
 
   VrFlickInput inactive = flick(20.0f);
   inactive.active = false;
   CHECK(cylinder.update(inactive) == VrBreakEvent::None);
-  CHECK(cylinder.update(flick(20.0f)) == VrBreakEvent::None);
+  CHECK(flickFor(cylinder, 4, 20.0f) == VrBreakEvent::None);
   CHECK(cylinder.update(flick(20.0f)) == VrBreakEvent::Opened);
 
   cylinder.reset();
+  CHECK(!cylinder.open());
+}
+
+
+TEST_CASE(flick_angle_can_be_raised_or_turned_off) {
+  // Wrist rocked at ease (issue #33): 6 rad/s, 0.9 rad within the window,
+  // more than the old 45 degrees and less than the 60 of today
+  VrFlickHand cylinder;
+  CHECK(flickFor(cylinder, 20, 6.0f) == VrBreakEvent::None);
+  CHECK(!cylinder.open());
+
+  // Raised to 90 degrees, a quick flick of 10 rad/s no longer opens it
+  VrFlickHand stiff;
+  stiff.setAngle(1.57f);
+  CHECK(flickFor(stiff, 20, 10.0f) == VrBreakEvent::None);
+  CHECK(flickFor(stiff, 20, 14.0f) == VrBreakEvent::Opened);
+
+  // Off, nothing does, and the button still works
+  VrFlickHand off;
+  off.setAngle(0.0f);
+  CHECK(flickFor(off, 20, 40.0f) == VrBreakEvent::None);
+  CHECK(off.toggle() == VrBreakEvent::Opened);
+  CHECK(flickFor(off, 20, -40.0f) == VrBreakEvent::None);
+  CHECK(off.open());
+}
+
+
+TEST_CASE(button_opens_and_closes_the_cylinder) {
+  VrFlickHand cylinder;
+
+  CHECK(cylinder.toggle() == VrBreakEvent::Opened);
+  CHECK(cylinder.open());
+
+  // The wrist may be turning as the button is pressed
+  CHECK(flickFor(cylinder, 20, -10.0f) == VrBreakEvent::None);
+
+  CHECK(cylinder.toggle() == VrBreakEvent::Closed);
   CHECK(!cylinder.open());
 }
 

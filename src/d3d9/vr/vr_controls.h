@@ -4,9 +4,11 @@
 
 #include "vr_action_filter.h"
 #include "vr_backend.h"
+#include "vr_controller_pad.h"
 #include "vr_game_state.h"
 #include "vr_head_look.h"
 #include "vr_menu_pointer.h"
+#include "vr_pipboy_touch.h"
 #include "vr_sneak.h"
 
 namespace dxvk {
@@ -20,7 +22,9 @@ namespace dxvk {
    * is told whether the next frame's actions are read for the game or for
    * a menu. In menus the controllers also point at the menu panel with
    * lasers, which drive the game's cursor (see VrMenuPointer), or at the
-   * console's terminal while it is shown (see VrConsoleTerminal).
+   * console's terminal while it is shown (see VrConsoleTerminal). On the
+   * Pip-Boy, the right index finger drives the cursor where no laser does
+   * (see VrPipBoyTouch).
    */
   class VrControls {
 
@@ -117,6 +121,40 @@ namespace dxvk {
     }
 
     /**
+     * \brief Keeps the left stick from moving the player in the game
+     *
+     * \param [in] held Whether an animation the move would end is playing
+     */
+    void setMoveHeld(bool held) {
+      m_moveHeld = held;
+    }
+
+    /**
+     * \brief Adds a mini-game's physical controls to the virtual gamepad
+     *
+     * Applied in menus from the next update on.
+     */
+    void setMinigamePad(const VrMinigamePad& pad) {
+      m_minigamePad = pad;
+    }
+
+    /**
+     * \brief Sets the surface of a 3D scene the lasers can point at
+     *
+     * \param [in] surface Stays valid until the next call, or \c nullptr
+     */
+    void setPointerSurface(const VrPanelPlacement* surface) {
+      m_pointerSurface = surface;
+    }
+
+    /**
+     * \brief Where the lasers point on that surface in the last update
+     */
+    const VrPointerSurfaceState& pointerSurfaceState() const {
+      return m_pointerSurfaceState;
+    }
+
+    /**
      * \brief Makes the navigation stick pick a hotkey on the game's wheel
      *
      * \param [in] shown Whether the Pip-Boy's inventory shows its hotkey
@@ -124,6 +162,27 @@ namespace dxvk {
      */
     void setHotKeyWheelShown(bool shown) {
       m_hotKeyWheelShown = shown;
+    }
+
+    /**
+     * \brief Makes X click with the left laser, as its trigger does
+     *
+     * \param [in] shown Whether a dialogue menu is shown, where X picks
+     *    the topic under the left laser instead of reaching the game
+     */
+    void setDialogueShown(bool shown) {
+      m_dialogueShown = shown;
+    }
+
+    /**
+     * \brief Makes A and X click with the right and left lasers
+     *
+     * \param [in] shown Whether the companion wheel is shown, where A
+     *    clicks under the right laser and X under the left one, as their
+     *    triggers do. Away from the wheel's options A stays the gamepad's.
+     */
+    void setCompanionWheelShown(bool shown) {
+      m_companionWheelShown = shown;
     }
 
     /**
@@ -161,6 +220,23 @@ namespace dxvk {
     }
 
     /**
+     * \brief Makes A work the weapon in the hand when it would activate nothing
+     *
+     * \param [in] works Whether no prompt is shown and a press would work
+     *    the weapon, see VrActionFilter
+     */
+    void setWeaponButton(bool works) {
+      m_filter.setActivateWorksWeapon(works);
+    }
+
+    /**
+     * \brief Whether A went to the weapon in the last update, see VrActionFilter
+     */
+    bool weaponButtonPressed() const {
+      return m_filter.weaponButtonPressed();
+    }
+
+    /**
      * \brief Makes the left hand's reload button activate
      *
      * \param [in] left Whether the interaction prompt is at the left hand,
@@ -168,6 +244,21 @@ namespace dxvk {
      */
     void setPromptAtLeftHand(bool left) {
       m_filter.setReloadActivates(left);
+    }
+
+    /**
+     * \brief Makes a hand's stick scroll Just Loot Menu's list
+     *
+     * At the left hand, A opens the container in the list instead of
+     * taking from it, see VrActionFilter.
+     *
+     * \param [in] shown Whether the list is shown at the prompt's hand
+     * \param [in] hand The prompt's hand, see vrApplyLootListScroll
+     */
+    void setLootListAt(bool shown, VrHand hand) {
+      m_lootListShown = shown;
+      m_lootListHand  = hand;
+      m_filter.setActivateOpens(shown && hand == VrHand::Left);
     }
 
     /**
@@ -179,6 +270,24 @@ namespace dxvk {
      */
     void setRightHandAtPipBoy(float holdTime) {
       m_filter.setGrabLightHoldTime(holdTime);
+    }
+
+    /**
+     * \brief Sets where the right index fingertip is on the Pip-Boy
+     *
+     * \param [in] point The fingertip measured on the open Pip-Boy, or
+     *    \c nullptr if its screen cannot be touched now
+     */
+    void setPipBoyTouch(const VrPipBoyTouchPoint* point) {
+      m_hasTouchPoint = point != nullptr;
+      m_touchPoint    = point ? *point : VrPipBoyTouchPoint();
+    }
+
+    /**
+     * \brief What the finger did on the Pip-Boy in the last update
+     */
+    const VrPipBoyTouchState& pipBoyTouch() const {
+      return m_touchState;
     }
 
     /**
@@ -218,6 +327,16 @@ namespace dxvk {
     }
 
     /**
+     * \brief See VrHeadLook::holdBodyHeading
+     */
+    void holdBodyHeading(const float* heading);
+
+    /**
+     * \brief See VrHeadLook::holdLook
+     */
+    void holdLook(bool held);
+
+    /**
      * \brief Adjusts the camera the game computed for this frame
      *
      * See VrHeadLook::adjustCamera; while the head drives the camera, it
@@ -232,6 +351,15 @@ namespace dxvk {
     bool updateCamera(VrGameCameraPose& pose, float dt);
 
     /**
+     * \brief Whether the last updateCamera put the camera on the player's body
+     *
+     * Not in V.A.T.S., on furniture, when dead or in a dialogue camera.
+     */
+    bool cameraFollowsHead() const {
+      return m_cameraFollowsHead;
+    }
+
+    /**
      * \brief Adjusts a camera pose as the last updateCamera did
      */
     bool adjustCamera(VrGameCameraPose& pose) const;
@@ -241,11 +369,19 @@ namespace dxvk {
      */
     void* takeDialogueSpeaker();
 
+    /**
+     * \brief See VrHeadLook::turnCount
+     */
+    uint32_t turnCount() const;
+
   private:
+
+    float dialogueTurn(const VrVector2& stick);
 
     void updateGameInput(
       const VrInputState&         input,
             VrActionState&        actions,
+            VrGameStateKind       state,
       const VrPanelPlacement*     menuPanel,
             float                 dt);
 
@@ -258,25 +394,44 @@ namespace dxvk {
       const VrInputState&         input,
             VrActionState&        actions,
       const VrPanelPlacement*     panel,
+      const VrPanelPlacement*     surface,
             bool                  padUsed,
+            bool                  overTarget,
             float                 dt);
 
     IVRBackend&                 m_backend;
     std::unique_ptr<VrHeadLook> m_headLook;
     std::unique_ptr<VrSneak>    m_sneak;
+    bool                        m_cameraFollowsHead = false;
     VrActionFilter              m_filter;
     VrMenuPointer               m_pointer;
+    VrPipBoyTouch               m_pipBoyTouch;
+    VrPipBoyTouchPoint          m_touchPoint;
+    bool                        m_hasTouchPoint = false;
+    VrPipBoyTouchState          m_touchState;
 
     // Context the backend reads the actions in, chosen one frame ahead
     VrInputContext              m_context = VrInputContext::Game;
+    // Context the actions were read in on the previous frame
+    VrInputContext              m_previousContext = VrInputContext::Game;
 
     bool                        m_gameAim = false;
     bool                        m_swingsWithHand = false;
     bool                        m_handsFree      = false;
     bool                        m_rightStickTaken = false;
+    bool                        m_lootListShown   = false;
+    VrHand                      m_lootListHand    = VrHand::Right;
+    bool                        m_moveHeld        = false;
+    VrMinigamePad               m_minigamePad;
+    const VrPanelPlacement*     m_pointerSurface = nullptr;
+    VrPointerSurfaceState       m_pointerSurfaceState;
     bool                        m_hotKeyWheelShown = false;
+    bool                        m_dialogueShown = false;
+    bool                        m_loggedDialogueTurn = false;
+    bool                        m_companionWheelShown = false;
     bool                        m_menuBack = false;
     bool                        m_menuBackDown = false;
+
 
     const VrPanelPlacement*     m_terminalPanel = nullptr;
     VrPointerState              m_terminalPointer;

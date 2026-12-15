@@ -38,6 +38,9 @@ namespace dxvk {
 
     const char* const RackWords[] = { "slide", "bolt", "charginghandle", "lever", "bar" };
 
+    // The rack parts of the bolt actions
+    const char* const BoltHandles[] = { "hrbolt", "vrbolt", "srlever", "turnlever" };
+
     // Barrels, and parts next to the rack part
     const char* const NotRackWords[] = { "barrel", "lock", "pin", "release", "trigger" };
 
@@ -93,6 +96,18 @@ namespace dxvk {
       return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
     }
 
+  }
+
+
+  bool vrIsBoltHandle(const char* name) {
+    std::string part = partName(name);
+
+    for (const char* handle : BoltHandles) {
+      if (part == handle)
+        return true;
+    }
+
+    return false;
   }
 
 
@@ -528,13 +543,12 @@ namespace dxvk {
   }
 
 
-  float vrTurnRate(
+  VrVector3 vrTurnVelocity(
     const VrGameCameraPose&     from,
     const VrGameCameraPose&     to,
-    const VrVector3&            axis,
           float                 dt) {
     if (dt <= 0.0f)
-      return 0.0f;
+      return VrVector3();
 
     // Each axis of a frame turned by an angle about a unit axis, crossed
     // with where it was, adds up to twice the sine of the angle along it
@@ -542,42 +556,67 @@ namespace dxvk {
     float s = std::clamp(0.5f * vrLength(turn), 0.0f, 1.0f);
 
     if (s <= 0.0f)
-      return 0.0f;
+      return VrVector3();
 
-    float angle = std::asin(s);
-    return angle * vrDot(turn, axis) / (2.0f * s * dt);
+    return turn * (std::asin(s) / (2.0f * s * dt));
   }
 
 
   VrBreakEvent VrFlickHand::update(const VrFlickInput& input) {
-    float last = m_lastRoll;
-    m_lastRoll = input.active ? input.roll : 0.0f;
-    m_wait     = std::max(m_wait - input.dt, 0.0f);
+    m_wait = std::max(m_wait - input.dt, 0.0f);
 
-    if (!input.active || input.blocked || m_wait > 0.0f)
+    // The wrist turning back after a flick is not part of the next one
+    // Nor is a turn over a frame longer than the window: the hand was not
+    // seen meanwhile. An angle of 0 leaves the cylinder to the button.
+    if (!input.active || input.blocked || m_wait > 0.0f || input.dt > m_reach.window || m_reach.angle <= 0.0f) {
+      forget();
+      return VrBreakEvent::None;
+    }
+
+    m_turns[m_next] = { input.roll * input.dt, input.sweep * input.dt, input.dt };
+    m_next  = (m_next + 1) % MaxTurns;
+    m_count = std::min(m_count + 1, MaxTurns);
+
+    // The turns of the window, the latest first: turns back and forth
+    // about the barrel cancel out, the barrel's own turns add up
+    float roll  = 0.0f;
+    float sweep = 0.0f;
+    float time  = 0.0f;
+
+    for (size_t i = 0; i < m_count && time < m_reach.window; i++) {
+      const Turn& turn = m_turns[(m_next + MaxTurns - 1 - i) % MaxTurns];
+      roll  += turn.roll;
+      sweep += turn.sweep;
+      time  += turn.dt;
+    }
+
+    float toward = m_open ? -roll : roll;
+
+    if (toward < m_reach.angle || sweep > m_reach.sweep * toward)
       return VrBreakEvent::None;
 
-    // The slower of the two frames, if they turn the same way
-    float roll = last * m_lastRoll > 0.0f
-      ? (m_lastRoll > 0.0f ? std::min(last, m_lastRoll) : std::max(last, m_lastRoll))
-      : 0.0f;
+    return toggle();
+  }
 
-    bool opens  = !m_open && roll >=  m_reach.rate;
-    bool closes =  m_open && roll <= -m_reach.rate;
 
-    if (!opens && !closes)
-      return VrBreakEvent::None;
-
-    m_open = opens;
+  VrBreakEvent VrFlickHand::toggle() {
+    m_open = !m_open;
     m_wait = m_reach.rest;
+    forget();
     return m_open ? VrBreakEvent::Opened : VrBreakEvent::Closed;
   }
 
 
   void VrFlickHand::reset() {
-    m_open     = false;
-    m_lastRoll = 0.0f;
-    m_wait     = 0.0f;
+    m_open = false;
+    m_wait = 0.0f;
+    forget();
+  }
+
+
+  void VrFlickHand::forget() {
+    m_count = 0;
+    m_next  = 0;
   }
 
 
@@ -626,6 +665,58 @@ namespace dxvk {
   }
 
 
+  namespace {
+
+    /**
+     * \brief Fills the timing of a round or speed loader in its place
+     *
+     * It comes from the direction it was in the last time before that it
+     * was about four centimetres out, less if it never went that far.
+     *
+     * \param [in] far How far from its place it was before at most
+     * \returns \c false if it never moved far enough to have come in
+     */
+    bool timeFromPlace(
+      const VrMagazineSample*     samples,
+            size_t                place,
+            float                 far,
+            VrMagazineTiming&     timing) {
+      // It must have come from this far
+      constexpr float Moved = 0.03f;
+      // It is held this far out of its place before it goes in
+      constexpr float Held  = 0.04f;
+
+      if (far < Moved)
+        return false;
+
+      const VrVector3& at = samples[place].offset;
+      float reach = std::min(Held, far * 0.75f);
+      size_t grip = place - 1;
+
+      while (grip > 0 && vrLength(samples[grip].offset - at) < reach)
+        grip -= 1;
+
+      VrVector3 from = samples[grip].offset - at;
+
+      timing.out  = samples[0].time;
+      timing.in   = samples[place].time;
+      timing.grip = samples[grip].time;
+      timing.axis = from * (1.0f / vrLength(from));
+      return true;
+    }
+
+    float farthestBefore(const VrMagazineSample* samples, size_t place) {
+      float far = 0.0f;
+
+      for (size_t j = 0; j < place; j++)
+        far = std::max(far, vrLength(samples[j].offset - samples[place].offset));
+
+      return far;
+    }
+
+  }
+
+
   bool vrFindRoundTiming(
     const VrMagazineSample*     samples,
           size_t                count,
@@ -634,10 +725,6 @@ namespace dxvk {
     // Within this of its place the round is still, for this long
     constexpr float Still     = 0.003f;
     constexpr float StillTime = 0.1f;
-    // It must have come from this far
-    constexpr float Moved     = 0.03f;
-    // It is held this far out of its place before it goes in
-    constexpr float Held      = 0.04f;
 
     for (size_t i = 1; i < count; i++) {
       const VrVector3& at = samples[i].offset;
@@ -651,31 +738,40 @@ namespace dxvk {
       if (samples[end].time - samples[i].time < StillTime)
         continue;
 
-      float far = 0.0f;
-
-      for (size_t j = 0; j < i; j++)
-        far = std::max(far, vrLength(samples[j].offset - at));
-
-      if (far < Moved)
+      if (!timeFromPlace(samples, i, farthestBefore(samples, i), timing))
         continue;
 
-      float reach = std::min(Held, far * 0.75f);
-      size_t grip = i - 1;
-
-      while (grip > 0 && vrLength(samples[grip].offset - at) < reach)
-        grip -= 1;
-
-      VrVector3 from = samples[grip].offset - at;
-
-      timing.out  = samples[0].time;
-      timing.in   = samples[i].time;
-      timing.grip = samples[grip].time;
-      timing.axis = from * (1.0f / vrLength(from));
       place = i;
       return true;
     }
 
     return false;
+  }
+
+
+  bool vrFindLoaderTiming(
+    const VrMagazineSample*     samples,
+    const float*                fromRest,
+          size_t                count,
+          VrMagazineTiming&     timing,
+          size_t&               place) {
+    // Within this of its place in the model the speed loader is home
+    constexpr float Seated = 0.01f;
+
+    // Neither at the start nor at the end: it is brought in and taken away
+    size_t nearest = 0;
+
+    for (size_t i = 1; i + 1 < count; i++) {
+      if (!nearest || fromRest[i] < fromRest[nearest])
+        nearest = i;
+    }
+
+    if (!nearest || fromRest[nearest] > Seated
+     || !timeFromPlace(samples, nearest, farthestBefore(samples, nearest), timing))
+      return false;
+
+    place = nearest;
+    return true;
   }
 
 
@@ -702,6 +798,57 @@ namespace dxvk {
     }
 
     return best;
+  }
+
+
+  bool vrUprightMagazineHold(
+    const VrGameRotation&       handInController,
+    const VrVector3&            up,
+    const VrVector3&            insertion,
+    const VrVector3&            centre,
+          VrGameTransform&      inHand,
+          float&                angle) {
+    VrVector3 top = handInController * (inHand.rotate * insertion);
+    float lengths = vrLength(top) * vrLength(up);
+    angle = 0.0f;
+
+    if (lengths <= 0.0f)
+      return false;
+
+    float cosine = vrDot(top, up) / lengths;
+    angle = std::acos(std::clamp(cosine, -1.0f, 1.0f));
+
+    // Pointing up or sideways, as the animation holds it
+    if (cosine >= 0.0f)
+      return false;
+
+    // The least turn in the controller's frame, about the centre, in the
+    // hand bone's frame
+    VrGameRotation turn = vrTranspose(handInController) * vrComputeRotationBetween(top, up) * handInController;
+    VrVector3 middle = inHand.translate + inHand.rotate * centre;
+
+    inHand.rotate    = turn * inHand.rotate;
+    inHand.translate = middle - inHand.rotate * centre;
+    return true;
+  }
+
+
+  bool vrMagazineSwingsIn(const VrVector3& axis) {
+    // More than this along the weapon's y axis, it slides straight down
+    constexpr float Straight = 0.85f;
+    return axis.y < 0.0f && axis.y > -Straight * vrLength(axis);
+  }
+
+
+  VrGameTransform vrMagazineHeldAsInWeapon(
+    const VrGameRotation&       handInController,
+    const VrGameRotation&       inWeapon,
+    const VrVector3&            centre,
+    const VrVector3&            point) {
+    VrGameTransform inHand;
+    inHand.rotate    = vrTranspose(handInController) * inWeapon;
+    inHand.translate = point - inHand.rotate * centre;
+    return inHand;
   }
 
 

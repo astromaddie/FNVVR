@@ -17,28 +17,79 @@ namespace dxvk {
 
     constexpr uint8_t ButtonDown = 0x80;
 
+    using MouseAxisFn = int32_t (__fastcall*)(void* input, void* unused, int32_t axis);
+
     bool g_installed = false;
 
     VrPointerState g_state;
+
+    /// Whether the pointer pressed the right button, which only the touch
+    /// of the Pip-Boy does: otherwise the button is left to the mouse
+    bool g_rightButtonDown = false;
+
+    uintptr_t g_pluginMouseWheel = 0;
+
+    /// What the poll call reached before us, the game's function or a plugin's hook
+    uintptr_t g_poll = VrGame::Poll;
 
     template<typename T>
     T& field(void* object, uintptr_t offset) {
       return *reinterpret_cast<T*>(reinterpret_cast<uintptr_t>(object) + offset);
     }
 
-    void __fastcall pollHook(void* input, void* unused) {
-      reinterpret_cast<PollFn>(VrGame::Poll)(input, unused);
+    /// What the hook gave the game at the last poll it wrote, and whether it wrote
+    uint8_t g_lastButton = 0;
+    bool    g_wrote      = false;
 
-      if (!g_state.cursorActive)
+    void __fastcall pollHook(void* input, void* unused) {
+      reinterpret_cast<PollFn>(g_poll)(input, unused);
+
+      uint32_t left = field<int32_t>(input, VrGame::InputMouseSwapped) ? 1 : 0;
+
+      if (!g_state.cursorActive) {
+        // Without a mouse device the game leaves the mouse state alone: let
+        // go of the button and the wheel once, without a release the
+        // interface would take for a click
+        if (g_wrote) {
+          field<int32_t>(input, VrGame::InputMouseWheel) = 0;
+          field<uint8_t>(input, VrGame::InputMouseButtons + left)       = 0;
+          field<uint8_t>(input, VrGame::InputMouseButtonsBefore + left) = 0;
+
+          if (g_rightButtonDown) {
+            field<uint8_t>(input, VrGame::InputMouseButtons + 1 - left)       = 0;
+            field<uint8_t>(input, VrGame::InputMouseButtonsBefore + 1 - left) = 0;
+            g_rightButtonDown = false;
+          }
+
+          g_lastButton = 0;
+          g_wrote      = false;
+        }
         return;
+      }
 
       // The laser places the cursor, the real mouse would move it away
       field<int32_t>(input, VrGame::InputMouseX)     = 0;
       field<int32_t>(input, VrGame::InputMouseY)     = 0;
       field<int32_t>(input, VrGame::InputMouseWheel) = g_state.wheel;
 
-      uint32_t left = field<int32_t>(input, VrGame::InputMouseSwapped) ? 1 : 0;
-      field<uint8_t>(input, VrGame::InputMouseButtons + left) = g_state.button ? ButtonDown : 0;
+      // The button before is what we gave at the last poll. With a mouse
+      // device Poll has just copied it there; without one (no mouse attached
+      // when the game started) nothing does, and the interface, which clicks
+      // on a release, would never see the button come up
+      uint8_t button = g_state.button ? ButtonDown : 0;
+      field<uint8_t>(input, VrGame::InputMouseButtonsBefore + left) = g_lastButton;
+      field<uint8_t>(input, VrGame::InputMouseButtons + left)       = button;
+      g_lastButton = button;
+      g_wrote      = true;
+
+      // The right button only while the touch of the Pip-Boy holds it, and
+      // once more to let it go, with its state before as for the left one
+      if (g_state.rightButton || g_rightButtonDown) {
+        field<uint8_t>(input, VrGame::InputMouseButtonsBefore + 1 - left) = g_rightButtonDown ? ButtonDown : 0;
+        field<uint8_t>(input, VrGame::InputMouseButtons + 1 - left)       = g_state.rightButton ? ButtonDown : 0;
+      }
+
+      g_rightButtonDown = g_state.rightButton;
     }
 
     void __fastcall updateCursorHook(void* interfaceManager, void* unused) {
@@ -58,6 +109,13 @@ namespace dxvk {
       reinterpret_cast<UpdateCursorFn>(VrGame::UpdateCursor)(interfaceManager, unused);
     }
 
+    // Only on a call a plugin holds: its reading of the wheel does not look
+    // at the input object, where the pointer's wheel is
+    int32_t __fastcall mouseWheelHook(void* input, void* unused, int32_t axis) {
+      uintptr_t read = g_state.cursorActive ? VrGame::MouseAxis : g_pluginMouseWheel;
+      return reinterpret_cast<MouseAxisFn>(read)(input, unused, axis);
+    }
+
     bool isMenuActive(uint32_t menuId) {
       return reinterpret_cast<IsMenuActiveFn>(VrGame::IsMenuActive)(menuId, 0);
     }
@@ -72,12 +130,20 @@ namespace dxvk {
         VrGame::InterfaceSizePrologue, sizeof(VrGame::InterfaceSizePrologue));
 
     g_installed = sizes
-      && VrGameMemory::callsTo(VrGame::PollCallSite, VrGame::Poll)
+      && VrGameMemory::canChainCall(VrGame::PollCallSite, VrGame::Poll)
       && VrGameMemory::callsTo(VrGame::UpdateCursorCallSite, VrGame::UpdateCursor)
-      && VrGameMemory::redirectCall(VrGame::PollCallSite, VrGame::Poll,
-           reinterpret_cast<const void*>(&pollHook))
+      && VrGameMemory::chainCall(VrGame::PollCallSite, VrGame::Poll,
+           reinterpret_cast<const void*>(&pollHook), &g_poll)
       && VrGameMemory::redirectCall(VrGame::UpdateCursorCallSite, VrGame::UpdateCursor,
            reinterpret_cast<const void*>(&updateCursorHook));
+
+    uintptr_t wheelTarget = 0;
+
+    if (g_installed && VrGameMemory::callTarget(VrGame::MouseWheelCallSite, &wheelTarget)
+     && wheelTarget != VrGame::MouseAxis) {
+      VrGameMemory::chainCall(VrGame::MouseWheelCallSite, VrGame::MouseAxis,
+        reinterpret_cast<const void*>(&mouseWheelHook), &g_pluginMouseWheel);
+    }
 
     if (g_installed)
       Logger::info("VR: Menu cursor hooks installed, the controllers can point at the menu panel");
@@ -92,6 +158,20 @@ namespace dxvk {
     return g_installed
       && !isMenuActive(VrGame::LockPickMenuId)
       && !isMenuActive(VrGame::VatsMenuId);
+  }
+
+
+  bool VrMenuCursor::overTarget() {
+    if (!g_installed)
+      return true;
+
+    void* interfaceManager = *reinterpret_cast<void* const*>(VrGame::InterfaceManager);
+    return interfaceManager && field<void*>(interfaceManager, VrGame::InterfaceOverTile);
+  }
+
+
+  bool VrMenuCursor::companionWheelShown() {
+    return g_installed && isMenuActive(VrGame::CompanionWheelMenuId);
   }
 
 

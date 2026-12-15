@@ -155,6 +155,47 @@ TEST_CASE(a_held_reload_keeps_what_it_did_when_the_prompt_moves) {
 }
 
 
+TEST_CASE(activate_opens_and_reload_takes_while_the_loot_list_is_at_the_left_hand) {
+  VrActionFilter filter;
+  filter.setReloadActivates(true);
+  filter.setActivateOpens(true);
+
+  VrActionState result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(result.isPressed(VrAction::Reload));
+  CHECK(!result.isPressed(VrAction::Activate));
+
+  filter.update(VrActionState(), VrInputContext::Game, Frame);
+  result = filter.update(pressed(VrAction::Reload), VrInputContext::Game, Frame);
+  CHECK(result.isPressed(VrAction::Activate));
+  CHECK(!result.isPressed(VrAction::Reload));
+
+  filter.update(VrActionState(), VrInputContext::Game, Frame);
+  filter.setActivateOpens(false);
+
+  result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(result.isPressed(VrAction::Activate));
+  CHECK(!result.isPressed(VrAction::Reload));
+}
+
+
+TEST_CASE(a_held_activate_keeps_what_it_did_when_the_loot_list_moves) {
+  VrActionFilter filter;
+  filter.setActivateOpens(true);
+
+  VrActionState result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(result.isPressed(VrAction::Reload));
+
+  filter.setActivateOpens(false);
+  result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(result.isPressed(VrAction::Reload));
+  CHECK(!result.isPressed(VrAction::Activate));
+
+  filter.update(VrActionState(), VrInputContext::Game, Frame);
+  result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(result.isPressed(VrAction::Activate));
+}
+
+
 TEST_CASE(grab_at_the_pipboy_holds_the_pipboy_control_once) {
   VrActionFilter filter;
   filter.setGrabLightHoldTime(0.8f);
@@ -284,5 +325,50 @@ TEST_CASE(reload_taken_by_the_ammunition_reaches_nothing) {
 
   filter.update(VrActionState(), VrInputContext::Game, Frame);
   result = filter.update(pressed(VrAction::Reload), VrInputContext::Game, Frame);
+  CHECK(result.isPressed(VrAction::Activate));
+}
+
+
+TEST_CASE(activate_works_the_weapon_once_per_press) {
+  VrActionFilter filter;
+  filter.setActivateWorksWeapon(true);
+
+  VrActionState result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(filter.weaponButtonPressed());
+  CHECK(!result.isPressed(VrAction::Activate));
+
+  // Kept from the game until released, but works the weapon only once
+  filter.setActivateWorksWeapon(false);
+  result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(!filter.weaponButtonPressed());
+  CHECK(!result.isPressed(VrAction::Activate));
+
+  filter.update(VrActionState(), VrInputContext::Game, Frame);
+  result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(!filter.weaponButtonPressed());
+  CHECK(result.isPressed(VrAction::Activate));
+}
+
+
+TEST_CASE(a_held_activate_does_not_work_the_weapon) {
+  VrActionFilter filter;
+
+  VrActionState result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(result.isPressed(VrAction::Activate));
+
+  filter.setActivateWorksWeapon(true);
+  result = filter.update(pressed(VrAction::Activate), VrInputContext::Game, Frame);
+  CHECK(!filter.weaponButtonPressed());
+  CHECK(result.isPressed(VrAction::Activate));
+}
+
+
+TEST_CASE(activate_works_no_weapon_in_menus) {
+  VrActionFilter filter;
+  filter.setActivateWorksWeapon(true);
+  filter.update(VrActionState(), VrInputContext::Menu, Frame);
+
+  VrActionState result = filter.update(pressed(VrAction::Activate), VrInputContext::Menu, Frame);
+  CHECK(!filter.weaponButtonPressed());
   CHECK(result.isPressed(VrAction::Activate));
 }

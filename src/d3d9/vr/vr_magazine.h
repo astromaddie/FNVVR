@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -66,6 +67,20 @@ namespace dxvk {
    * \param [in] name Name of the object, with its "##" prefix
    */
   VrWeaponPartKind vrClassifyWeaponPart(const char* name);
+
+  /**
+   * \brief Whether a rack part is the bolt handle of a bolt action
+   *
+   * The hunting rifle's ##HRBolt, the varmint rifle's ##VRBolt, the sniper
+   * rifle's ##SRLever and the anti-materiel rifle's ##TurnLever, and the
+   * unique weapons built on their models. Nothing else in a model tells a
+   * bolt action: the reload animation pulls the sniper rifle's bolt straight
+   * back, and the weapon's data has no such flag (findings/reload.md §10).
+   * The ":n" suffix of a part's geometry is ignored.
+   *
+   * \param [in] name Name of the object, with its "##" prefix
+   */
+  bool vrIsBoltHandle(const char* name);
 
   /**
    * \brief Whether a part of a weapon's model is a cartridge, live or spent
@@ -156,6 +171,9 @@ namespace dxvk {
     NoRounds,
     /// The magazine in the hand was let go of
     Dropped,
+    /// The magazine release was pressed: the empty magazine dropped out of
+    /// the weapon, set by the caller after empty()
+    Released,
     /// The magazine was pushed home into the weapon
     Inserted,
   };
@@ -798,22 +816,20 @@ namespace dxvk {
   };
 
   /**
-   * \brief How fast a hand turns about an axis
+   * \brief How fast a hand turns
    *
    * From the hand's frame at two times: each of its axes turns from the
    * first time to the second, and their turns add up to the hand's.
    *
    * \param [in] from The hand at the first time
    * \param [in] to The hand at the second time
-   * \param [in] axis Axis to turn about, unit, in the frame of the poses
    * \param [in] dt Time between the two, in seconds
-   * \returns The rate in radians per second, positive for a turn about the
-   *    axis by the right-hand rule, 0 if no time passed
+   * \returns The axis the hand turns about by the right-hand rule, its
+   *    length the rate in radians per second, zero if no time passed
    */
-  float vrTurnRate(
+  VrVector3 vrTurnVelocity(
     const VrGameCameraPose&     from,
     const VrGameCameraPose&     to,
-    const VrVector3&            axis,
           float                 dt);
 
   /**
@@ -829,20 +845,30 @@ namespace dxvk {
     /// How fast the right hand turns about the barrel, in radians per
     /// second, positive in the direction the cylinder swings out
     float roll = 0.0f;
-    /// Time since the last frame, in seconds
+    /// How fast the barrel itself turns (the rest of the hand's turn), in
+    /// radians per second
+    float sweep = 0.0f;
+    /// Time since the last frame, by the clock, in seconds
     float dt = 0.0f;
   };
 
   /**
-   * \brief How hard and how often the revolver is flicked
+   * \brief How far, how fast and how often the revolver is flicked
    */
   struct VrFlickReach {
-    /// How fast the hand must turn about the barrel, in two frames in a
-    /// row, in radians per second (about 400 degrees per second)
-    float rate = 7.0f;
+    /// How far the hand must turn about the barrel within the window, in
+    /// radians (60 degrees; issue #33: 45 opened on a wrist rocked at
+    /// ease); 0 turns the flick off, the button alone opens and closes
+    float angle  = 1.05f;
+    /// How long that turn may take, in seconds: a wrist tilted at ease
+    /// takes longer (findings/reload.md §12)
+    float window = 0.15f;
+    /// How far the barrel may turn meanwhile, as a share of that turn: an
+    /// arm swung or a weapon aimed turns the barrel, a flick turns about it
+    float sweep  = 1.0f;
     /// How long after a flick the next one is ignored, in seconds: the
     /// wrist turns back after a flick
-    float rest = 0.5f;
+    float rest   = 0.5f;
   };
 
   /**
@@ -850,9 +876,11 @@ namespace dxvk {
    *
    * A flick of the right wrist that turns the revolver about its barrel the
    * way the cylinder swings out opens it, and one the other way closes it,
-   * see findings/reload.md §8.9. A flick is a turn faster than the reach's
-   * rate in two frames in a row; the wrist turning back right after it is
-   * not another one.
+   * see findings/reload.md §8.9 and §11. A flick is a turn about the barrel
+   * of the reach's angle within its window, more than the barrel itself
+   * turns meanwhile; the wrist turning back right after it is not another
+   * one. The cylinder can also be opened or closed by a button, see
+   * \ref toggle.
    */
   class VrFlickHand {
 
@@ -868,10 +896,29 @@ namespace dxvk {
     VrBreakEvent update(const VrFlickInput& input);
 
     /**
+     * \brief Opens a closed cylinder, or closes an open one
+     *
+     * As a flick would, see VrManualReload::buttonAction.
+     *
+     * \returns What happened
+     */
+    VrBreakEvent toggle();
+
+    /**
      * \brief Closes the cylinder, when the weapon changes or the game
      *    reloads it
      */
     void reset();
+
+    /**
+     * \brief Sets how far the hand must turn about the barrel
+     *
+     * \param [in] angle In radians, 0 turns the flick off
+     */
+    void setAngle(float angle) {
+      m_reach.angle = angle;
+      forget();
+    }
 
     bool open() const {
       return m_open;
@@ -879,10 +926,23 @@ namespace dxvk {
 
   private:
 
+    // The turns of the last frames, the latest last
+    struct Turn {
+      float roll  = 0.0f;
+      float sweep = 0.0f;
+      float dt    = 0.0f;
+    };
+
+    constexpr static size_t MaxTurns = 64;
+
     VrFlickReach m_reach;
-    bool         m_open     = false;
-    float        m_lastRoll = 0.0f;
-    float        m_wait     = 0.0f;
+    bool         m_open  = false;
+    float        m_wait  = 0.0f;
+    std::array<Turn, MaxTurns> m_turns = { };
+    size_t       m_count = 0;
+    size_t       m_next  = 0;
+
+    void forget();
 
   };
 
@@ -956,6 +1016,31 @@ namespace dxvk {
           size_t&               place);
 
   /**
+   * \brief Finds where the game's reload animation puts a speed loader
+   *
+   * The revolvers' animations push their speed loader home and pull it
+   * away at once, without a stop (That Gun, the hunting revolver): it is
+   * home when it comes nearest its place in the model, within a
+   * centimetre, after having been three centimetres away. The rest is as
+   * for a round, see vrFindRoundTiming.
+   *
+   * \param [in] samples The speed loader through the animation, in time
+   *    order, each relative to the same point of the weapon
+   * \param [in] fromRest How far it is from its place in the model at
+   *    each sample, in its parent's frame, in metres
+   * \param [in] count Number of samples
+   * \param [out] timing When it goes in, and from where
+   * \param [out] place The sample where it is home
+   * \returns \c false if it never comes home after moving in
+   */
+  bool vrFindLoaderTiming(
+    const VrMagazineSample*     samples,
+    const float*                fromRest,
+          size_t                count,
+          VrMagazineTiming&     timing,
+          size_t&               place);
+
+  /**
    * \brief Finds when the game's reload animation holds the magazine best
    *
    * The left hand holds the magazine while it carries it: from one sample
@@ -973,6 +1058,70 @@ namespace dxvk {
   size_t vrFindMagazineHold(
     const VrGameTransform*      inHand,
           size_t                count);
+
+  /**
+   * \brief Turns a magazine the hand would hold upside down upright
+   *
+   * Some reload animations never carry the new magazine in the left hand
+   * (vrFindMagazineHold): it is then held as the hand pushes it into the
+   * weapon, which can leave it upside down in the player's hand (the
+   * varmint rifle's 2hrreloadm). If the end of the magazine that goes
+   * into the weapon points down in the controller's frame, the magazine
+   * is turned about its centre by the least rotation that points that
+   * end along the controller's up.
+   *
+   * \param [in] handInController The hand bone's rotation in the
+   *    controller's frame
+   * \param [in] up The controller's up, in its frame
+   * \param [in] insertion Direction the magazine goes into the weapon
+   *    along, in the magazine's frame
+   * \param [in] centre The magazine's centre in its frame, in units of
+   *    the hand's scale
+   * \param [in,out] inHand The magazine in the hand bone's frame, turned
+   *    if it points down
+   * \param [out] angle The angle, in radians, between the end that goes
+   *    in and the controller's up before any turn
+   * \returns \c true if the magazine was turned
+   */
+  bool vrUprightMagazineHold(
+    const VrGameRotation&       handInController,
+    const VrVector3&            up,
+    const VrVector3&            insertion,
+    const VrVector3&            centre,
+          VrGameTransform&      inHand,
+          float&                angle);
+
+  /**
+   * \brief Whether a reload animation swings its magazine in from the side
+   *
+   * The way in of a magazine under the weapon is close to the weapon's y
+   * axis. The varmint rifle's animation brings its magazine in along a
+   * diagonal instead, which says nothing of how it sits in the weapon.
+   *
+   * \param [in] axis Direction it comes out along, in the weapon's frame
+   */
+  bool vrMagazineSwingsIn(const VrVector3& axis);
+
+  /**
+   * \brief Holds a magazine as it sits in a weapon held like the controller
+   *
+   * The magazine takes in the left controller's frame the pose it has in
+   * the weapon's: its feed end up and its front forward, as the player will
+   * bring it to the weapon. The controller's frame and the weapon's both
+   * have their axes forward, up and right.
+   *
+   * \param [in] handInController The left hand bone in the controller's frame
+   * \param [in] inWeapon The magazine's rotation in the weapon's frame
+   * \param [in] centre The magazine's centre in its frame, in units of
+   *    the hand's scale
+   * \param [in] point Where its centre is held, in the hand bone's frame
+   * \returns The magazine in the hand bone's frame
+   */
+  VrGameTransform vrMagazineHeldAsInWeapon(
+    const VrGameRotation&       handInController,
+    const VrGameRotation&       inWeapon,
+    const VrVector3&            centre,
+    const VrVector3&            point);
 
   /**
    * \brief How the game's reload animation pulls the rack part back

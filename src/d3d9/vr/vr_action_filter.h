@@ -30,6 +30,13 @@ namespace dxvk {
    *   and kept until it is released, so a press never turns into the other
    *   control when the prompt moves to the other hand.
    *
+   * - While Just Loot Menu's list is at the left hand, the Activate action
+   *   (A, a right hand button) reaches the game as Reload (X), which opens
+   *   the container in the list, while the left hand's X takes from it
+   *   (the rule above). The hand the list is at takes, the other hand
+   *   opens, as with the list at the right hand. As above, the press is
+   *   decided when it starts.
+   *
    * - While the right hand is at the Pip-Boy on the left forearm, a
    *   Grab press (the right grip) switches the Pip-Boy light instead of
    *   grabbing: the game's Pip-Boy control is held for the time the
@@ -50,6 +57,12 @@ namespace dxvk {
    * - While the hands hold objects themselves (see VrPhysicsGrab), the
    *   Grab action never reaches the game, so that the game's grab does
    *   not take an object too.
+   *
+   * - While a press of A would activate nothing and would work the weapon
+   *   in the hand (release its slide, drop its empty magazine, open or
+   *   close its cylinder: see VrManualReload::buttonAction), an Activate
+   *   press goes to the weapon instead and never reaches the game. As for
+   *   Reload, the press is decided when it starts.
    */
   class VrActionFilter {
 
@@ -82,6 +95,15 @@ namespace dxvk {
      */
     void setReloadActivates(bool activates) {
       m_reloadActivates = activates;
+    }
+
+    /**
+     * \brief Makes the Activate action press Reload from the next press on
+     *
+     * \param [in] opens Whether Just Loot Menu's list is at the left hand
+     */
+    void setActivateOpens(bool opens) {
+      m_activateOpens = opens;
     }
 
     /**
@@ -124,6 +146,25 @@ namespace dxvk {
     }
 
     /**
+     * \brief Makes the Activate action work the weapon from the next press on
+     *
+     * \param [in] works Whether a press would activate nothing and work
+     *    the weapon in the hand, see VrManualReload::buttonAction
+     */
+    void setActivateWorksWeapon(bool works) {
+      m_activateWorks = works;
+    }
+
+    /**
+     * \brief Whether an Activate press went to the weapon
+     *
+     * Set by the last call to \ref update, on the frame the press starts.
+     */
+    bool weaponButtonPressed() const {
+      return m_weaponPressed;
+    }
+
+    /**
      * \brief Whether the game's Pip-Boy control is held to switch the light
      *
      * Set by the last call to \ref update, in the Game context only.
@@ -157,7 +198,16 @@ namespace dxvk {
     bool  m_pressHolsters   = false;
     bool  m_grabByHands     = false;
 
+    bool  m_activateWorks    = false;
+    bool  m_activateDown     = false;
+    bool  m_pressWorks       = false;
+    bool  m_weaponPressed    = false;
+    bool  m_activateOpens    = false;
+    bool  m_pressOpens       = false;
+
     void updateHold(bool down, float dt);
+
+    bool updateActivate(VrActionState& actions);
 
     void updateReload(VrActionState& actions);
 

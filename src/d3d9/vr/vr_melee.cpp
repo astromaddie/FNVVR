@@ -21,6 +21,11 @@ namespace dxvk {
     constexpr float GuardMaxHeight    = 0.30f;
     constexpr float GuardMaxSideways  = 0.40f;
 
+    // Fist, see vrFistBlade and vrIsFist: knuckles about 8 cm ahead of the
+    // grip's centre, and how far each finger closes on the grip or trigger
+    constexpr float FistReach = 0.10f * VrGameUnitsPerMetre;
+    constexpr float FistCurl  = 0.6f;
+
     VrVector3 lerp(const VrVector3& a, const VrVector3& b, float t) {
       return a + (b - a) * t;
     }
@@ -66,6 +71,24 @@ namespace dxvk {
 
   VrSegment vrBladeInWorld(const VrGameCameraPose& hand, const VrBlade& blade) {
     return { vrPointFromHand(hand, blade.base), vrPointFromHand(hand, blade.tip) };
+  }
+
+
+  VrBlade vrFistBlade() {
+    VrBlade blade;
+    blade.base = { };
+    blade.tip  = { FistReach, 0.0f, 0.0f };
+    return blade;
+  }
+
+
+  bool vrIsFist(const VrFingerCurls& curls) {
+    for (uint32_t i = 1; i < VrFingerCount; i++) {
+      if (curls[i] < FistCurl)
+        return false;
+    }
+
+    return true;
   }
 
 
@@ -127,6 +150,22 @@ namespace dxvk {
   }
 
 
+  uint32_t vrSweepSteps(
+    const VrSegment&            from,
+    const VrSegment&            to,
+          float                 maxStep,
+          uint32_t              maxSteps) {
+    maxSteps = std::max(maxSteps, 1u);
+
+    float travel = std::max(vrLength(to.a - from.a), vrLength(to.b - from.b));
+
+    if (!(maxStep > 0.0f) || !(travel / maxStep < float(maxSteps)))
+      return maxSteps;
+
+    return std::max(uint32_t(std::ceil(travel / maxStep)), 1u);
+  }
+
+
   VrSweepContact vrSweptSegmentContact(
     const VrSegment&            from,
     const VrSegment&            to,
@@ -150,6 +189,7 @@ namespace dxvk {
       contact.distance    = closest.distance;
       contact.fixedPoint  = lerp(fixed.a, fixed.b, closest.t);
       contact.movingPoint = lerp(moving.a, moving.b, closest.s);
+      contact.along       = closest.s;
       contact.motion      = lerp(to.a, to.b, closest.s) - lerp(from.a, from.b, closest.s);
     }
 
@@ -223,7 +263,7 @@ namespace dxvk {
 
 
   bool VrSwingTracker::blocks(const Hit& hit) const {
-    return (swinging() && hit.swing == m_swing) || hit.age < RehitTime;
+    return (swinging() && hit.swing == m_swing) || hit.age < rehitTime();
   }
 
 
