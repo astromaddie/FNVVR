@@ -202,6 +202,14 @@ def _read_required(path: Path) -> bytes:
         raise PackageError(f"required package file missing: {path}") from exc
 
 
+def text_sources(root: Path) -> dict[str, Path]:
+    """The mod's texts (menus, messages, tutorials), read from fnvvr/ next to the game."""
+    texts = sorted((root / "src/d3d9/vr/texts").glob("texts_*.txt"))
+    if not any(path.name == "texts_english.txt" for path in texts):
+        raise PackageError("src/d3d9/vr/texts/texts_english.txt is required")
+    return {f"fnvvr/{path.name}": path for path in texts}
+
+
 def package(root: Path, dll_path: Path, version: str, output: Path) -> Path:
     if not VERSION_RE.fullmatch(version) or ".." in version:
         raise PackageError("version must be a safe filename identifier")
@@ -225,6 +233,7 @@ def package(root: Path, dll_path: Path, version: str, output: Path) -> Path:
         "fnvvr/actions.json": root / "src/d3d9/vr/openvr/actions.json",
         "fnvvr/bindings_frame_controller.json": root / "src/d3d9/vr/openvr/bindings_frame_controller.json",
         "fnvvr/bindings_oculus_touch.json": root / "src/d3d9/vr/openvr/bindings_oculus_touch.json",
+        **text_sources(root),
         "README.md": root / "docs/FRAME_INSTALL.md",
         "FRAME_CONTROLS.md": root / "docs/FRAME_CONTROLS.md",
         "VR_ARCHITECTURE.md": root / "docs/VR_ARCHITECTURE.md",

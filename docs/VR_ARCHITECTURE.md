@@ -2,15 +2,19 @@
 
 ## Source and distribution
 
-The Frame fork integrates `df4l/FNVVR` master through
-`6b1a47d0` (2026-10-29), retaining the native Frame controller binding and Steam
-launcher wrapper. This includes upstream v0.9.0 and later master changes: physics
-grabs, holsters and the hotkey wheel, ammunition selection, per-eye visibility,
-throwing and weapon effects, plus furniture and manual-reload fixes. See the
+The Frame fork integrates `df4l/FNVVR` master through v1.2.3 (2026-12-14).
+Upstream now carries the native Frame controller binding (with analog press
+thresholds on the triggers and grips) and lists the Steam Frame among its
+supported controllers; this fork adds the Steam launcher wrapper, the audio
+guard and the Frame package. Since the previous sync (`6b1a47d0`, 2026-10-29)
+upstream added, among much else, real scopes, the touchable Pip-Boy, melee and
+unarmed, thrown weapons, consumables by hand, mini-games in the room, the game's
+language and tutorials, an OpenXR backend, eye-tracked foveated rendering,
+engine optimisations and a performance mode. See the
 [upstream changelog](../CHANGELOG.md) for details.
 
-The [Frame prerelease](https://github.com/astromaddie/FNVVR/releases/tag/frame-2026.10.29.1)
-is a separate distribution. Its `build-info.json` identifies the exact fork
+The Frame releases on the [releases page](https://github.com/astromaddie/FNVVR/releases)
+are a separate distribution. Its `build-info.json` identifies the exact fork
 commit, upstream commit, target and payload hashes. Use the
 [install and troubleshooting guide](FRAME_INSTALL.md) to compare an actual game
 installation against that metadata. Source synchronization alone does not update
@@ -54,9 +58,10 @@ multiple right buttons through the Touch B mapping. See [controls](FRAME_CONTROL
 | Refresh preferences | The earlier runs reported 90 Hz, then 120 Hz with a 2160x2160 recommended eye size; these are runtime settings, not measured gameplay FPS |
 | Performance target | Sustained 90 Hz minimum (11.11 ms), ideally 120 Hz (8.33 ms); repeatable gameplay timing, misses and reprojection remain separate measurements |
 
-The synchronized source passed a 418-step MinGW release build, the native
-`dxvk:vr` test target (one target containing the VR cases), and all 14 Python
-tests (nine audio-guard and five packaging tests). Release packaging requires a
+The v1.2.3 sync passed a 565-step MinGW release build (Ubuntu 24.04,
+POSIX-thread `i686-w64-mingw32` GCC 13), the native `dxvk:vr` test target (one
+target containing the VR cases), and all 14 Python tests (nine audio-guard and
+five packaging tests). Release packaging requires a
 final rebuild of the version marker from the clean committed source. These host
 checks do not measure gameplay frame rate or diagnose another installed copy.
 

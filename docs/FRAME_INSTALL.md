@@ -1,9 +1,11 @@
 # FNVVR on Steam Frame
 
-Use the [Frame release](https://github.com/astromaddie/FNVVR/releases/tag/frame-2026.10.29.1)
-from `astromaddie/FNVVR`. This fork includes upstream master through `6b1a47d0`,
-plus the native Frame controller profile. The archive's `build-info.json` records
-the exact source revision, upstream revision, target and payload hashes.
+Use the latest Frame release from the
+[releases page](https://github.com/astromaddie/FNVVR/releases) of `astromaddie/FNVVR`.
+This fork follows upstream master (currently through v1.2.3, which already carries
+the native Frame controller profile) and adds the Frame package. The archive's
+`build-info.json` records the exact source revision, upstream revision, target and
+payload hashes.
 
 This is a **32-bit Windows D3D9 mod running locally under Frame's Proton/FEX**.
 It is not an ARM64 executable or APK. Fallout: New Vegas must already be installed
@@ -14,16 +16,18 @@ No game executable, assets, saves, Vulkan driver or OpenVR runtime is distribute
 ## Install or update
 
 1. Download the Frame ZIP and its `.sha256` file from the release page. In the
-   download directory, run `sha256sum -c FNVVR-Frame-frame-2026.10.29.1.zip.sha256`.
+   download directory, run `sha256sum -c` on the ZIP's `.sha256` file.
    Extract the ZIP and, inside its top-level folder, run `sha256sum -c SHA256SUMS`
    before modifying any packaged file. On macOS, use `shasum -a 256 -c` instead.
 2. Exit New Vegas. In Steam, use **Manage > Browse local files** to locate the
    directory containing `FalloutNV.exe`. Back up any existing mod DLL,
    `dxvk.conf`, launch options and `fnvvr` JSON files before replacing them.
    Preserve `fnvvr/vr_options.ini`, all saves and your other mod files.
-3. Copy `d3d9.dll`, `frame_launch.sh`, `build-info.json` and the JSON files from
-   `fnvvr/` into their matching locations next to `FalloutNV.exe`. Keep both
-   `bindings_frame_controller.json` and the Touch fallback with `actions.json`.
+3. Copy `d3d9.dll`, `frame_launch.sh`, `build-info.json` and everything in
+   `fnvvr/` (the JSON bindings and the `texts_*.txt` files) into their matching
+   locations next to `FalloutNV.exe`. Keep both `bindings_frame_controller.json`
+   and the Touch fallback with `actions.json`. Without `texts_english.txt` the
+   mod's menus and tutorials fall back to the game's own text.
    Keep the archive and its checksum manifest for verification.
 4. For a fresh setup, copy the supplied `dxvk.conf` next to `FalloutNV.exe`.
    For an existing configuration, merge these active lines and remove conflicting
@@ -35,7 +39,10 @@ No game executable, assets, saves, Vulkan driver or OpenVR runtime is distribute
    ```
 
    `DXVK_VR_BACKEND` in Steam launch options overrides the backend in this file.
-   There is no `openxr` backend or separate head-tracking-enable setting.
+   Upstream also has an `openxr` backend; the Frame package uses `openvr`,
+   which goes through SteamVR. There is no separate head-tracking-enable setting.
+   Most other options are in the game under Settings > VR and are saved in
+   `fnvvr/vr_options.ini`.
 5. The Frame setup uses Proton's `openvr_api_dxvk.dll`. A local `openvr_api.dll`
    takes precedence. If a previous generic package put one beside the game, back
    it up outside the game directory to use Proton's runtime. Leave the copies
@@ -110,10 +117,9 @@ hashes, Steam launch options, Proton version, active `dxvk.conf`, any
 DXVK log. Do not upload the game executable or assets. Redact account/home paths
 if necessary. Retain existing configuration and saves while comparing setups.
 
-Upstream changes between `c2b0eaa4` and `6b1a47d0` include per-eye visibility
-fixes, but no change to the HMD pose acquisition or pose-to-camera path was found
-in that comparison. Updating removes version uncertainty; it does not by itself
-explain or prove a fix for another headset's reported tracking problem.
+Updating to a newer upstream removes version uncertainty; it does not by itself
+explain or prove a fix for another headset's reported tracking problem. The
+[upstream changelog](../CHANGELOG.md) lists what changed in each release.
 
 ## Build a Frame package from source
 

@@ -45,6 +45,8 @@ class PackageFrameTests(unittest.TestCase):
         self._write("docs/VR_ARCHITECTURE.md", "[upstream changelog](../CHANGELOG.md)\n[install and troubleshooting guide](FRAME_INSTALL.md)\n[controls](FRAME_CONTROLS.md)\n")
         self._write("CHANGELOG.md", "Release changes\n")
         self._write("LICENSE", "license\n")
+        self._write("src/d3d9/vr/texts/texts_english.txt", "sKey=Text\n")
+        self._write("src/d3d9/vr/texts/texts_french.txt", "sKey=Texte\n")
         self._write("src/d3d9/vr/openvr/actions.json", json.dumps({
             "default_bindings": [
                 {"controller_type": "frame_controller", "binding_url": "bindings_frame_controller.json"},
@@ -118,6 +120,7 @@ class PackageFrameTests(unittest.TestCase):
             expected = {
                 "d3d9.dll", "dxvk.conf", "frame_launch.sh", "fnvvr/actions.json",
                 "fnvvr/bindings_frame_controller.json", "fnvvr/bindings_oculus_touch.json",
+                "fnvvr/texts_english.txt", "fnvvr/texts_french.txt",
                 "README.md", "FRAME_CONTROLS.md", "VR_ARCHITECTURE.md", "CHANGELOG.md", "LICENSE",
                 "build-info.json", "SHA256SUMS",
             }
